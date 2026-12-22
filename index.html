@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>エーテルナイト | Ether Knight</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101827;color:#eef5ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:12px}
+.wrap{width:min(100%,1000px)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 10px}h1{font-size:clamp(20px,4vw,30px);margin:0;letter-spacing:.08em}header span{font-size:12px;color:#a9bdd5}
+.gamebox{position:relative;border:1px solid #405574;border-radius:14px;overflow:hidden;box-shadow:0 18px 60px #0008;background:#17253a}
+canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#17253a;touch-action:none}
+.hud{position:absolute;inset:10px 12px auto;display:flex;justify-content:space-between;pointer-events:none;font-weight:700;text-shadow:0 2px 4px #000;gap:8px;flex-wrap:wrap}.hud div{font-size:clamp(11px,2vw,15px)}
+.overlay{position:absolute;inset:0;background:#06101dcc;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px}.panel{max-width:560px}.panel h2{font-size:clamp(25px,5vw,44px);margin:0 0 10px}.panel p{line-height:1.65;color:#d3e1f3}.btn{background:#1c9ac2;color:white;border:0;border-radius:9px;padding:12px 22px;font-weight:800;font-size:16px;cursor:pointer}.btn:active{transform:scale(.97)}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 4px 0;user-select:none}.cluster{display:flex;gap:9px}.control{width:58px;height:52px;border:1px solid #607897;border-radius:12px;background:#253a55;color:#fff;font-size:21px;font-weight:800;touch-action:none;box-shadow:inset 0 -4px #14243a}.control.action{width:68px;background:#314b6b;font-size:14px}.hint{text-align:center;color:#9fb3cc;font-size:12px;margin:8px 0 0}
+@media(min-width:760px){.controls{max-width:520px;margin:auto}.control{opacity:.8}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>⚔ エーテルナイト</h1><span>ETHER KNIGHT · BROWSER EDITION</span></header>
+<div class="gamebox">
+<canvas id="game" width="960" height="540" aria-label="エーテルナイトのゲーム画面"></canvas>
+<div class="hud"><div id="world">WORLD 1 — 森の遺跡</div><div id="stats">HP ♥♥♥　COINS 0　POWER SWORD</div></div>
+<div class="overlay" id="overlay"><div class="panel"><h2>ETHER KNIGHT</h2><p>4つの世界を駆け抜け、闇のドラゴンを倒そう。<br>移動：← → / A D　ジャンプ：Space / ↑<br>剣：X / Z</p><button class="btn" id="start">冒険を始める</button></div></div>
+</div>
+<div class="controls">
+ <div class="cluster"><button class="control" data-key="left">◀</button><button class="control" data-key="right">▶</button></div>
+ <div class="cluster"><button class="control action" data-key="jump">JUMP</button><button class="control action" data-key="attack">SWORD</button></div>
+</div>
+<p class="hint">PC：矢印キー / A・Dで移動、Space・↑でジャンプ、X・Zで攻撃　｜　スマホ：画面下のボタン</p>
+</div>
+<script>
+(()=>{
+"use strict";
+const canvas=document.getElementById("game"),ctx=canvas.getContext("2d");
+const W=960,H=540,GROUND=460,END=2780;
+const worlds=[
+ {name:"森の遺跡",sky1:"#173b4a",sky2:"#91b58a",ground:"#456b48",accent:"#b7dc83"},
+ {name:"灼熱の砂漠",sky1:"#693d37",sky2:"#e8b66f",ground:"#a86d3e",accent:"#ffe09a"},
+ {name:"氷結の大地",sky1:"#1c4568",sky2:"#a8d9ed",ground:"#719eae",accent:"#d9f8ff"},
+ {name:"魔王城",sky1:"#160f2d",sky2:"#56345f",ground:"#44354f",accent:"#ff8eaa"}
+];
+let keys={},player,platforms,enemies,coins,items,shots,particles,camera,world,frame,transition,bossHP,bossActive,bossDead,mode="title",message="";
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rect=(x,y,w,h)=>({x,y,w,h});
+const hit=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+function resetPlayer(){player={x:55,y:GROUND-54,w:34,h:54,vx:0,vy:0,face:1,onGround:false,hp:3,coins:0,power:"SWORD",powerTime:0,shield:false,inv:0,attack:0,attackCooldown:0};}
+function buildWorld(){
+ platforms=[rect(0,GROUND,530,120),rect(590,GROUND,390,120),rect(1050,GROUND,430,120),rect(1540,GROUND,390,120),rect(1990,GROUND,900,120),
+ rect(115,365,135,20),rect(300,315,120,20),rect(465,380,105,20),rect(640,340,125,20),rect(820,285,120,20),rect(1000,365,120,20),rect(1200,350,120,20),rect(1390,300,130,20),rect(1600,355,120,20),rect(1780,300,120,20),rect(1970,360,130,20),rect(2180,330,140,20),rect(2390,385,130,20)];
+ enemies=[];coins=[];items=[];shots=[];particles=[];
+ for(let i=0;i<31;i++){let x=145+i*83,y=GROUND-75-(i%4)*35;coins.push({x,y,taken:false});}
+ ["walker","flyer","armor","walker","flyer","armor","walker"].forEach((type,i)=>enemies.push({x:350+i*320,y:type==="flyer"?260:GROUND-38,w:type==="armor"?42:34,h:type==="flyer"?30:38,type,min:280+i*280,max:500+i*280,dir:i%2?1:-1,hp:type==="armor"?2:1,baseY:type==="flyer"?260:GROUND-38,phase:i*1.7}));
+ items=[{x:320,y:278,type:"FIRE",taken:false},{x:850,y:245,type:"SHIELD",taken:false},{x:1280,y:310,type:"SPEED",taken:false},{x:1690,y:300,type:"BIG",taken:false}];
+ bossHP=12;bossActive=false;bossDead=false;
+}
+function startGame(){world=0;frame=0;transition=0;camera=0;resetPlayer();buildWorld();mode="play";document.getElementById("overlay").style.display="none";updateHUD();}
+function updateHUD(){document.getElementById("world").textContent=`WORLD ${world+1} — ${worlds[world].name}`;document.getElementById("stats").textContent=`HP ${"♥".repeat(player.hp)}${"♡".repeat(3-player.hp)}　COINS ${player.coins}　POWER ${player.power}`;}
+function burst(x,y,color,n=10){for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*5,vy:(Math.random()-.8)*5,life:25,color});}
+function hurt(){if(player.inv>0)return;if(player.shield){player.shield=false;player.inv=65;burst(player.x+17,player.y+25,"#67e8ff",14);return;}player.hp--;player.inv=90;player.vy=-6;burst(player.x+17,player.y+25,"#ff718c",12);if(player.hp<=0)finish(false);updateHUD();}
+function attack(){if(player.attackCooldown>0||mode!=="play")return;player.attack=14;player.attackCooldown=25;
+ const reach=player.power==="BIG"?78:62;
+ if(player.power==="FIRE"){shots.push({x:player.x+player.w/2+player.face*25,y:player.y+25,vx:player.face*8,life:75,enemy:false});}
+ else{let ar={x:player.face>0?player.x+player.w:player.x-reach,y:player.y+5,w:reach,h:45};enemies.forEach(e=>{if(hit(ar,e)){e.hp--;burst(e.x+e.w/2,e.y+15,"#c8f4ff",7);}});if(bossActive&&!bossDead&&hit(ar,{x:2450,y:300,w:120,h:135})){bossHP--;burst(2500,360,"#8eeaff",9);if(bossHP<=0){bossDead=true;burst(2500,360,"#ffbd78",40);}}}
+}
+function update(){
+ if(mode!=="play")return;
+ if(transition>0){transition--;if(!transition){world++;resetPlayer();buildWorld();message=`WORLD ${world+1} START`; }return;}
+ frame++;
+ const left=keys.left||keys.ArrowLeft||keys.KeyA,right=keys.right||keys.ArrowRight||keys.KeyD;
+ let speed=player.power==="SPEED"?6.5:4.3;if(player.power==="BIG")speed=3.9;
+ player.vx=(right?speed:0)-(left?speed:0);if(player.vx)player.face=player.vx>0?1:-1;
+ if((keys.jump||keys.Space||keys.ArrowUp||keys.KeyW)&&player.onGround){player.vy=-12.2;player.onGround=false;}
+ if(keys.attack||keys.KeyX||keys.KeyZ)attack();
+ player.vy=Math.min(14,player.vy+.55);player.x=clamp(player.x+player.vx,0,END);player.y+=player.vy;player.onGround=false;
+ for(const p of platforms){if(player.x+player.w>p.x&&player.x<p.x+p.w&&player.y+player.h>=p.y&&player.y+player.h-player.vy<=p.y+8&&player.vy>=0){player.y=p.y-player.h;player.vy=0;player.onGround=true;}}
+ if(player.y>H+80){hurt();player.y=GROUND-player.h;player.x=Math.max(20,player.x-80);player.vy=0;}
+ if(player.inv>0)player.inv--;if(player.attack>0)player.attack--;if(player.attackCooldown>0)player.attackCooldown--;
+ if(player.powerTime>0&&!--player.powerTime){player.power="SWORD";player.shield=false;}
+ enemies.forEach(e=>{e.x+=e.dir*(e.type==="armor"?1:1.65);if(e.x<e.min||e.x>e.max)e.dir*=-1;if(e.type==="flyer")e.y=e.baseY+Math.sin(frame*.06+e.phase)*27;
+ if(hit(player,e)){if(player.vy>1&&player.y+player.h-e.y<20){e.hp=0;player.vy=-8;}else hurt();}});
+ enemies=enemies.filter(e=>e.hp>0);
+ coins.forEach(c=>{if(!c.taken&&hit(player,{x:c.x-9,y:c.y-9,w:26,h:28})){c.taken=true;player.coins++;burst(c.x,c.y,"#ffdc76",5);}});
+ items.forEach(it=>{if(!it.taken&&hit(player,{x:it.x-12,y:it.y-12,w:42,h:42})){it.taken=true;player.power=it.type;player.powerTime=900;if(it.type==="SHIELD")player.shield=true;burst(it.x,it.y,"#8cecff",16);}});
+ if(world===3&&player.x>2220)bossActive=true;
+ if(bossActive&&!bossDead){if(frame%115===0)shots.push({x:2440,y:350,vx:-4.4,life:100,enemy:true});if(hit(player,{x:2440,y:310,w:125,h:125}))hurt();}
+ shots.forEach(s=>{s.x+=s.vx;s.life--;if(s.enemy){if(hit(player,{x:s.x,y:s.y,w:22,h:18})) {hurt();s.life=0;}}else{enemies.forEach(e=>{if(hit({x:s.x,y:s.y,w:22,h:18},e)){e.hp=0;s.life=0;}});if(bossActive&&!bossDead&&hit({x:s.x,y:s.y,w:22,h:18},{x:2440,y:310,w:125,h:125})){bossHP--;s.life=0;burst(s.x,s.y,"#ffae72",7);if(bossHP<=0){bossDead=true;burst(2500,360,"#ffbd78",40);}}}});
+ shots=shots.filter(s=>s.life>0);enemies=enemies.filter(e=>e.hp>0);
+ particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.12;p.life--;});particles=particles.filter(p=>p.life>0);
+ if(player.x>END-170){if(world<3){transition=75;}else if(bossDead){finish(true);}else{player.x=END-190;message="ドラゴンを倒そう！";}}
+ camera=clamp(player.x-300,0,END-W+80);updateHUD();
+}
+function finish(win){mode=win?"win":"over";const ov=document.getElementById("overlay");ov.style.display="flex";ov.innerHTML=`<div class="panel"><h2>${win?"VICTORY!":"GAME OVER"}</h2><p>${win?"エーテルナイトが4つの世界を救った！":"冒険はここで終わった。もう一度挑戦しよう。"}<br>獲得コイン：${player.coins}</p><button class="btn" id="again">もう一度遊ぶ</button></div>`;document.getElementById("again").onclick=startGame;}
+function draw(){
+ const w=worlds[world],g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,w.sky1);g.addColorStop(1,w.sky2);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant layered scenery
+ for(let i=0;i<12;i++){let x=((i*210-camera*.22)%(W+240)+W+240)%(W+240)-100;ctx.fillStyle=world===1?"#9b704d55":"#263e4c66";ctx.beginPath();ctx.moveTo(x,GROUND);ctx.lineTo(x+95,190+(i%4)*32);ctx.lineTo(x+210,GROUND);ctx.fill();}
+ for(const p of platforms){let x=p.x-camera;if(x+p.w<0||x>W)continue;ctx.fillStyle=w.ground;ctx.fillRect(x,p.y,p.w,p.h);ctx.fillStyle=w.accent;ctx.fillRect(x,p.y,p.w,5);ctx.fillStyle="#172b34";for(let xx=x+12;xx<x+p.w-8;xx+=34)ctx.fillRect(xx,p.y+17,18,3);}
+ coins.forEach(c=>{if(c.taken)return;let x=c.x-camera;ctx.fillStyle="#ffce55";ctx.beginPath();ctx.ellipse(x,c.y,8,12,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#fff0ad";ctx.lineWidth=2;ctx.stroke();});
+ items.forEach(it=>{if(it.taken)return;let x=it.x-camera;ctx.fillStyle=({FIRE:"#ff704e",SHIELD:"#55dfff",SPEED:"#ffe36d",BIG:"#bb8cff"})[it.type];ctx.beginPath();ctx.arc(x,it.y,15+Math.sin(frame*.12)*2,0,Math.PI*2);ctx.fill();ctx.fillStyle="#14243a";ctx.font="bold 10px sans-serif";ctx.textAlign="center";ctx.fillText(it.type[0],x,it.y+4);});
+ enemies.forEach(e=>{let x=e.x-camera;ctx.fillStyle=e.type==="armor"?"#687d91":e.type==="flyer"?"#8c5e9e":"#9c594e";ctx.fillRect(x,e.y,e.w,e.h);ctx.fillStyle="#ffeb9d";ctx.fillRect(x+7,e.y+9,6,5);ctx.fillRect(x+e.w-13,e.y+9,6,5);ctx.fillStyle="#26364b";ctx.fillRect(x+5,e.y+e.h-5,e.w-10,5);});
+ if(bossActive&&!bossDead){let x=2440-camera,y=310;ctx.fillStyle="#30243f";ctx.beginPath();ctx.ellipse(x+60,y+70,65,58,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#63436e";ctx.beginPath();ctx.moveTo(x+25,y+45);ctx.lineTo(x-30,y-18);ctx.lineTo(x+55,y+23);ctx.moveTo(x+90,y+45);ctx.lineTo(x+145,y-18);ctx.lineTo(x+65,y+23);ctx.fill();ctx.fillStyle="#ff536f";ctx.fillRect(x+76,y+51,10,7);ctx.fillStyle="#e9dff4";ctx.fillRect(x+12,y-20,100,8);ctx.fillStyle="#f15b7b";ctx.fillRect(x+12,y-20,100*bossHP/12,8);ctx.fillStyle="#fff";ctx.font="bold 14px sans-serif";ctx.fillText("DARK DRAGON",x+62,y-29);}
+ shots.forEach(s=>{ctx.fillStyle=s.enemy?"#ff654d":"#83edff";ctx.beginPath();ctx.arc(s.x-camera,s.y,9,0,Math.PI*2);ctx.fill();});
+ particles.forEach(p=>{ctx.globalAlpha=p.life/25;ctx.fillStyle=p.color;ctx.fillRect(p.x-camera,p.y,4,4);});ctx.globalAlpha=1;
+ drawKnight();
+ // gate
+ let gx=END-125-camera;ctx.strokeStyle="#d9f6ff";ctx.lineWidth=5;ctx.strokeRect(gx,GROUND-95,52,95);ctx.fillStyle="#8beaff55";ctx.fillRect(gx+5,GROUND-90,42,90);ctx.fillStyle="#fff";ctx.font="bold 12px sans-serif";ctx.textAlign="center";ctx.fillText("GATE",gx+26,GROUND-104);
+ if(transition){ctx.fillStyle="#09111bd9";ctx.fillRect(0,0,W,H);ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="bold 42px sans-serif";ctx.fillText(`WORLD ${world+1} CLEAR!`,W/2,H/2);ctx.font="20px sans-serif";ctx.fillText("次の世界へ…",W/2,H/2+42);}
+ if(bossActive&&!bossDead&&world===3){ctx.fillStyle="#fff";ctx.font="bold 14px sans-serif";ctx.textAlign="left";ctx.fillText("DRAGON HP",W-150,85);ctx.fillStyle="#411e36";ctx.fillRect(W-150,94,130,10);ctx.fillStyle="#ff6586";ctx.fillRect(W-150,94,130*bossHP/12,10);}
+}
+function drawKnight(){let x=player.x-camera,y=player.y;if(player.inv>0&&Math.floor(frame/5)%2)return;let run=Math.abs(player.vx)>.2,leg=run?Math.sin(frame*.24)*8:0,flip=player.face<0;const px=n=>x+(flip?34-n:n);
+ // cape
+ ctx.fillStyle="#a8324d";ctx.beginPath();ctx.moveTo(px(12),y+18);ctx.lineTo(px(0),y+48+Math.abs(leg)*.3);ctx.lineTo(px(24),y+45);ctx.lineTo(px(24),y+20);ctx.fill();
+ // legs
+ ctx.strokeStyle="#d1dfeb";ctx.lineWidth=7;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(px(11),y+39);ctx.lineTo(px(11+leg*.55),y+51);ctx.lineTo(px(10+leg),y+54);ctx.moveTo(px(24),y+39);ctx.lineTo(px(24-leg*.55),y+51);ctx.lineTo(px(24-leg),y+54);ctx.stroke();
+ ctx.fillStyle="#263e60";ctx.fillRect(x+4,y+49,14,7);ctx.fillRect(x+18,y+49,14,7);
+ // body armor
+ ctx.fillStyle="#9fb5ca";ctx.fillRect(x+5,y+15,24,27);ctx.fillStyle="#263f63";ctx.fillRect(x+9,y+20,16,19);ctx.fillStyle="#e2edf5";ctx.fillRect(x+7,y+17,20,5);
+ ctx.strokeStyle="#b7c9da";ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(px(8),y+24);ctx.lineTo(px(5),y+37);ctx.moveTo(px(27),y+24);ctx.lineTo(px(30),y+36);ctx.stroke();
+ // helmet
+ ctx.fillStyle="#203b61";ctx.beginPath();ctx.moveTo(x+5,y+8);ctx.lineTo(x+8,y-5);ctx.lineTo(x+26,y-5);ctx.lineTo(x+30,y+8);ctx.lineTo(x+25,y+17);ctx.lineTo(x+9,y+17);ctx.fill();ctx.fillStyle="#d9e5ef";ctx.fillRect(x+7,y+2,20,5);ctx.fillStyle="#62eaff";ctx.shadowColor="#62eaff";ctx.shadowBlur=12;ctx.fillRect(x+10,y+9,14,3);ctx.shadowBlur=0;
+ // sword and slash
+ let handX=px(28),handY=y+29;ctx.strokeStyle="#eaf7ff";ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(handX,handY);ctx.lineTo(px(48),y+5);ctx.stroke();ctx.strokeStyle="#82eaff";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(px(48),y+5);ctx.lineTo(px(51),y-3);ctx.stroke();
+ if(player.attack>0){ctx.strokeStyle=player.power==="FIRE"?"#ffb16b":"#baf5ff";ctx.lineWidth=6;ctx.beginPath();let cx=x+17,cy=y+28;ctx.arc(cx,cy,42,flip?-.7:3.8,flip?1.2:5.7);ctx.stroke();}
+ if(player.shield){ctx.strokeStyle="#64e8ff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(x+17,y+27,39,0,Math.PI*2);ctx.stroke();}
+}
+function loop(){update();draw();requestAnimationFrame(loop);}
+document.getElementById("start").onclick=startGame;
+window.addEventListener("keydown",e=>{let k=e.code;if(["ArrowLeft","ArrowRight","ArrowUp","Space"].includes(k))e.preventDefault();keys[k]=true;if(k==="KeyX"||k==="KeyZ")keys.attack=true;});
+window.addEventListener("keyup",e=>{keys[e.code]=false;if(e.code==="KeyX"||e.code==="KeyZ")keys.attack=false;});
+document.querySelectorAll(".control").forEach(b=>{let k=b.dataset.key;const down=e=>{e.preventDefault();keys[k]=true;};const up=e=>{e.preventDefault();keys[k]=false;};b.addEventListener("pointerdown",down);b.addEventListener("pointerup",up);b.addEventListener("pointerleave",up);b.addEventListener("pointercancel",up);});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)keys={};});
+resetPlayer();world=0;buildWorld();loop();
+})();
+</script>
+</body>
+</html>
